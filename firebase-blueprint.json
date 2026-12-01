@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "PublicConfig": {
+      "title": "PublicConfig",
+      "description": "Konfigurasi publik tampilan landing page, tata tertib, dan informasi rekening Kost Putri Dewi",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "bankName": { "type": "string", "maxLength": 60 },
+        "accountNumber": { "type": "string", "maxLength": 50 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "qrisImageUrl": { "type": "string", "maxLength": 350000 },
+        "qrisNmid": { "type": "string", "maxLength": 60 },
+        "rules": { "type": "array", "description": "Daftar tata tertib kost (maksimal 50 butir)" },
+        "commonFacilities": { "type": "array", "description": "Daftar fasilitas bersama (maksimal 50 butir)" },
+        "situationalNotice": { "type": "string", "maxLength": 500 },
+        "situationalModeName": { "type": "string", "maxLength": 100 },
+        "rulesLastUpdated": { "type": "string", "maxLength": 40 },
+        "heroTitle": { "type": "string", "maxLength": 200 },
+        "heroSubtitle": { "type": "string", "maxLength": 500 },
+        "heroBadge": { "type": "string", "maxLength": 120 },
+        "heroImageUrl": { "type": "string", "maxLength": 350000 },
+        "heroImageCaption": { "type": "string", "maxLength": 200 },
+        "promoBanner": { "type": "string", "maxLength": 300 },
+        "floor1Price": { "type": "number" },
+        "floor2Price": { "type": "number" },
+        "whatsappContactName": { "type": "string", "maxLength": 120 },
+        "logoType": { "type": "string", "enum": ["icon", "custom_image"] },
+        "logoUrl": { "type": "string", "maxLength": 350000 },
+        "logoIcon": { "type": "string", "enum": ["building", "heart", "crown", "sparkles", "flower", "shield"] },
+        "logoBgGradient": { "type": "string", "maxLength": 100 },
+        "landingThemeColor": { "type": "string", "enum": ["emerald", "slate", "rose", "indigo", "amber", "teal"] },
+        "landingLayoutStyle": { "type": "string", "enum": ["rounded-soft", "card-bordered", "minimalist", "cozy-warm"] },
+        "landingHeroLayout": { "type": "string", "enum": ["split", "centered"] },
+        "showPromoBanner": { "type": "boolean" },
+        "showQuickStatsBadge": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "address", "phone", "isPublic", "updatedAt"]
+    },
+    "PublicRoom": {
+      "title": "PublicRoom",
+      "description": "Data kamar publik tanpa informasi pribadi penghuni untuk landing page",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "floor": { "type": "number" },
+        "type": { "type": "string", "enum": ["Standard", "Deluxe", "VIP"] },
+        "priceMonthly": { "type": "number" },
+        "size": { "type": "string", "maxLength": 40 },
+        "facilities": { "type": "array", "description": "Fasilitas kamar (maksimal 25 item)" },
+        "status": { "type": "string", "enum": ["available", "occupied", "maintenance", "reserved"] },
+        "photoUrl": { "type": "string", "maxLength": 350000 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "number", "floor", "type", "priceMonthly", "status", "isPublic", "updatedAt"]
+    },
+    "RoomRecord": {
+      "title": "RoomRecord",
+      "description": "Data operasional kamar kost termasuk penghuni aktif saat ini",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "floor": { "type": "number" },
+        "type": { "type": "string", "enum": ["Standard", "Deluxe", "VIP"] },
+        "priceMonthly": { "type": "number" },
+        "size": { "type": "string", "maxLength": 40 },
+        "facilities": { "type": "array", "description": "Fasilitas kamar (maksimal 25 item)" },
+        "status": { "type": "string", "enum": ["available", "occupied", "maintenance", "reserved"] },
+        "currentTenantId": { "type": "string", "maxLength": 128 },
+        "currentTenantName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "photoUrl": { "type": "string", "maxLength": 350000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "number", "floor", "type", "priceMonthly", "status", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Data penghuni kost putri (memiliki informasi pribadi/PII yang dilindungi)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nik": { "type": "string", "maxLength": 32 },
+        "encryptedNik": { "type": "string", "maxLength": 256 },
+        "phone": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "emergencyContactName": { "type": "string", "maxLength": 120 },
+        "emergencyContactPhone": { "type": "string", "maxLength": 30 },
+        "occupation": { "type": "string", "maxLength": 100 },
+        "institution": { "type": "string", "maxLength": 150 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "dueDay": { "type": "number" },
+        "monthlyRate": { "type": "number" },
+        "depositAmount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "avatarUrl": { "type": "string", "maxLength": 350000 },
+        "gender": { "type": "string", "enum": ["female", "wanita"] },
+        "leaseDurationMonths": { "type": "number" },
+        "leaseEndDate": { "type": "string", "maxLength": 20 },
+        "lastContactedDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "roomNumber", "fullName", "phone", "startDate", "dueDay", "monthlyRate", "isActive", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Tagihan dan kwitansi pembayaran sewa kamar kost",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "monthPeriod": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "paymentDate": { "type": "string", "maxLength": 20 },
+        "amount": { "type": "number" },
+        "penalty": { "type": "number" },
+        "discount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["paid", "pending", "overdue"] },
+        "paymentMethod": { "type": "string", "enum": ["transfer", "qris", "cash", "va"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "proofUrl": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "invoiceNumber", "tenantId", "tenantName", "roomId", "roomNumber", "monthPeriod", "dueDate", "totalAmount", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Inventaris fasilitas kamar dan kondisi barang kost",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["electronic", "furniture", "bedding", "sanitary", "security", "other"] },
+        "brandModel": { "type": "string", "maxLength": 120 },
+        "assetCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "condition": { "type": "string", "enum": ["good", "fair", "damaged", "replaced"] },
+        "lastCheckedDate": { "type": "string", "maxLength": 20 },
+        "nextCheckDate": { "type": "string", "maxLength": 20 },
+        "inspectorName": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "estimatedValue": { "type": "number" },
+        "maintenanceHistory": { "type": "array", "description": "Riwayat servis (maksimal 50 entri)" },
+        "reportedByEmail": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "roomNumber", "itemName", "category", "assetCode", "condition", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Pengumuman resmi pengelola kost untuk landing page dan penghuni",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "category": { "type": "string", "enum": ["urgent", "maintenance", "general", "payment", "security", "event"] },
+        "createdAt": { "type": "string", "maxLength": 30 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isPinned": { "type": "boolean" },
+        "targetAudience": { "type": "string", "enum": ["all", "floor1", "floor2"] },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "title", "content", "category", "createdAt", "author", "isPinned", "targetAudience", "isPublic"]
+    },
+    "ProofPhoto": {
+      "title": "ProofPhoto",
+      "description": "Galeri foto real fasilitas kost untuk publik dan verifikasi",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["room", "bathroom", "kitchen", "parking", "living", "other"] },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 350000 },
+        "description": { "type": "string", "maxLength": 400 },
+        "roomNumber": { "type": "string", "maxLength": 20 },
+        "uploadedAt": { "type": "string", "maxLength": 20 },
+        "verified": { "type": "boolean" },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "title", "category", "imageUrl", "uploadedAt", "verified", "isPublic"]
+    },
+    "DamageReport": {
+      "title": "DamageReport",
+      "description": "Laporan kerusakan fasilitas dari penghuni kost",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["electronic", "furniture", "bedding", "sanitary", "security", "other"] },
+        "condition": { "type": "string", "enum": ["fair", "damaged"] },
+        "damageDescription": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantEmail", "roomNumber", "itemName", "damageDescription", "reporterName", "status", "createdAt"]
+    },
+    "TechnicianPartner": {
+      "title": "TechnicianPartner",
+      "description": "Data mitra teknisi servis fasilitas kost",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "specialty": { "type": "string", "enum": ["electronic", "sanitary", "electrical", "keys_doors", "carpentry", "general"] },
+        "specialtyLabel": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "isAvailable": { "type": "boolean" },
+        "operationalHours": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "name", "phone", "specialty", "isAvailable"]
+    },
+    "GuestEntry": {
+      "title": "GuestEntry",
+      "description": "Catatan buku tamu kunjungan di kost putri",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "guestGender": { "type": "string", "enum": ["Pria", "Wanita"] },
+        "guestPhone": { "type": "string", "maxLength": 30 },
+        "roomNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "tenantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "relationship": { "type": "string", "maxLength": 60 },
+        "purpose": { "type": "string", "maxLength": 250 },
+        "checkInTime": { "type": "string", "maxLength": 30 },
+        "checkOutTime": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["active", "checked_out"] },
+        "recordedBy": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["id", "guestName", "guestGender", "roomNumber", "tenantName", "checkInTime", "status"]
+    },
+    "SecurityNightCheck": {
+      "title": "SecurityNightCheck",
+      "description": "Log patroli keamanan malam hari oleh staf kost",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "gateLocked": { "type": "boolean" },
+        "corridorLightsOk": { "type": "boolean" },
+        "cctvActive": { "type": "boolean" },
+        "noUnknownVehicles": { "type": "boolean" },
+        "officerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "maxLength": 30 }
+      },
+      "required": ["id", "date", "gateLocked", "corridorLightsOk", "cctvActive", "noUnknownVehicles", "officerName", "timestamp"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Jejak audit aktivitas sistem kost",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 30 },
+        "actor": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 30 },
+        "action": { "type": "string", "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 600 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["SUCCESS", "BLOCKED"] },
+        "queryType": { "type": "string", "enum": ["PARAMETERIZED_SQL", "RAW_SQL_BLOCKED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "timestamp", "actor", "role", "action", "details", "status", "createdAt"]
+    },
+    "RoleAccess": {
+      "title": "RoleAccess",
+      "description": "Hak akses admin dan staf berbasis UID atau email Google terverifikasi",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "name": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/public_config/{configId}": {
+      "schema": { "$ref": "#/entities/PublicConfig" },
+      "description": "Konfigurasi publik tampilan kost"
+    },
+    "/public_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/PublicRoom" },
+      "description": "Status dan harga kamar publik tanpa data pribadi penghuni"
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/RoomRecord" },
+      "description": "Operasional kamar internal staf dan admin"
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Data lengkap penghuni kost dengan proteksi PII"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Tagihan dan kwitansi pembayaran penghuni"
+    },
+    "/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Inventaris fasilitas dan aset kamar"
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Pengumuman resmi pengelola kost"
+    },
+    "/proof_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ProofPhoto" },
+      "description": "Galeri foto fasilitas real Kost Putri Dewi"
+    },
+    "/damage_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DamageReport" },
+      "description": "Laporan kerusakan fasilitas dari penghuni"
+    },
+    "/technicians/{techId}": {
+      "schema": { "$ref": "#/entities/TechnicianPartner" },
+      "description": "Direktori mitra teknisi operasional"
+    },
+    "/guests/{guestId}": {
+      "schema": { "$ref": "#/entities/GuestEntry" },
+      "description": "Buku tamu kunjungan penghuni kost"
+    },
+    "/night_checks/{checkId}": {
+      "schema": { "$ref": "#/entities/SecurityNightCheck" },
+      "description": "Checklist keamanan malam staf kost"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Log audit aktivitas sistem (append-only)"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/RoleAccess" },
+      "description": "Daftar administrator terverifikasi"
+    },
+    "/staff_users/{userId}": {
+      "schema": { "$ref": "#/entities/RoleAccess" },
+      "description": "Daftar staf operasional terverifikasi"
+    }
+  }
+}

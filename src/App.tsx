@@ -25,9 +25,10 @@ import { AdminLandingCmsView } from './components/AdminLandingCmsView';
 import { TechnicianPartnersView } from './components/TechnicianPartnersView';
 import { DynamicLogo } from './components/DynamicLogo';
 import { LiveClock } from './components/LiveClock';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { THEME_PRESETS } from './utils/themeStyles';
 import { Room, Tenant } from './types/kost';
-import { Building2, Heart, MapPin, ShieldCheck, LogOut, UserCheck, Megaphone, ExternalLink } from 'lucide-react';
+import { Building2, Heart, MapPin, ShieldCheck, LogOut, UserCheck, Megaphone, ExternalLink, Cloud } from 'lucide-react';
 
 /**
  * DEDICATED LAYOUT UNTUK PENGHUNI (TENANT)
@@ -114,7 +115,7 @@ const TenantLayout: React.FC = () => {
  * Menggunakan Sidebar samping, manajemen kamar, pembayaran, inventaris, dan database.
  */
 const AdminStaffLayout: React.FC = () => {
-  const { themeTemplate, config, currentUser } = useKost();
+  const { themeTemplate, config, currentUser, firebaseUser, linkCloudGoogle } = useKost();
   const theme = THEME_PRESETS[themeTemplate];
 
   const [activeTab, setActiveTab] = useState(currentUser.role === 'admin' ? 'executive' : 'dashboard');
@@ -160,6 +161,18 @@ const AdminStaffLayout: React.FC = () => {
 
           <div className="flex items-center gap-3">
             <LiveClock showDay showSeconds />
+
+            {!firebaseUser && currentUser.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => void linkCloudGoogle()}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-xs shadow-2xs transition-all cursor-pointer"
+                title="Hubungkan akun Google untuk menyimpan dan menyinkronkan data ke database Cloud Firestore"
+              >
+                <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Simpan ke Cloud</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -348,8 +361,10 @@ const AppRouter: React.FC = () => {
 
 export default function App() {
   return (
-    <KostProvider>
-      <AppRouter />
-    </KostProvider>
+    <ErrorBoundary>
+      <KostProvider>
+        <AppRouter />
+      </KostProvider>
+    </ErrorBoundary>
   );
 }
