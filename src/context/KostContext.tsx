@@ -138,9 +138,12 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!Array.isArray(parsed)) return INITIAL_ROOMS;
       return parsed.map((r) => {
         if (r.photoUrl && r.photoUrl.startsWith('data:')) return r;
-        const defaultPhoto =
-          r.floor === 1 ? '/assets/aistudio/image_f70beb5a.png' : '/assets/aistudio/image_84e010f4.png';
-        if (!r.photoUrl || r.photoUrl.startsWith('/src/assets/images/') || (r.floor === 1 && r.photoUrl === '/assets/aistudio/image_84e010f4.png')) {
+        const defaultPhoto = r.floor === 1 ? '/images/kamar-standard.png' : '/images/kamar-vip.png';
+        if (
+          !r.photoUrl ||
+          r.photoUrl.startsWith('/src/assets/images/') ||
+          r.photoUrl.startsWith('/assets/aistudio/')
+        ) {
           return { ...r, photoUrl: defaultPhoto };
         }
         return r;
@@ -256,8 +259,8 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const saved = localStorage.getItem(`${STORAGE_PREFIX}config`);
     const rawCustomHero = localStorage.getItem('kost_custom_hero_image');
     const customHeroImage =
-      rawCustomHero && rawCustomHero.startsWith('/src/assets/images/')
-        ? '/assets/aistudio/image_e86e96b6.png'
+      rawCustomHero && (rawCustomHero.startsWith('/src/assets/images/') || rawCustomHero.startsWith('/assets/aistudio/'))
+        ? '/images/fasad-depan.png'
         : rawCustomHero;
     if (!saved) {
       return customHeroImage ? { ...DEFAULT_KOST_CONFIG, heroImageUrl: customHeroImage } : DEFAULT_KOST_CONFIG;
@@ -270,8 +273,11 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!parsed.phone || parsed.phone === '081234567890') {
         parsed.phone = '085117242758';
       }
-      if (parsed.heroImageUrl && parsed.heroImageUrl.startsWith('/src/assets/images/')) {
-        parsed.heroImageUrl = '/assets/aistudio/image_e86e96b6.png';
+      if (
+        parsed.heroImageUrl &&
+        (parsed.heroImageUrl.startsWith('/src/assets/images/') || parsed.heroImageUrl.startsWith('/assets/aistudio/'))
+      ) {
+        parsed.heroImageUrl = '/images/fasad-depan.png';
       }
       const isCustomDataUrl = typeof parsed.qrisImageUrl === 'string' && parsed.qrisImageUrl.startsWith('data:');
       return {
@@ -334,15 +340,15 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [proofPhotos, setProofPhotos] = useState<ProofPhoto[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_PREFIX}proof_photos`);
-    const migrated = localStorage.getItem(`${STORAGE_PREFIX}real_photos_v4`);
+    const migrated = localStorage.getItem(`${STORAGE_PREFIX}real_photos_v5`);
     if (!saved) {
-      localStorage.setItem(`${STORAGE_PREFIX}real_photos_v4`, 'true');
+      localStorage.setItem(`${STORAGE_PREFIX}real_photos_v5`, 'true');
       return INITIAL_PROOF_PHOTOS;
     }
     try {
       const parsed: ProofPhoto[] = JSON.parse(saved);
       if (!Array.isArray(parsed) || parsed.length === 0) {
-        localStorage.setItem(`${STORAGE_PREFIX}real_photos_v4`, 'true');
+        localStorage.setItem(`${STORAGE_PREFIX}real_photos_v5`, 'true');
         return INITIAL_PROOF_PHOTOS;
       }
       if (!migrated) {
@@ -352,7 +358,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (
             replacement &&
             !item.imageUrl.startsWith('data:') &&
-            replacement.imageUrl.startsWith('/assets/aistudio/') &&
+            replacement.imageUrl.startsWith('/images/') &&
             item.imageUrl !== replacement.imageUrl
           ) {
             return replacement;
@@ -361,7 +367,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         const existingIds = new Set(updatedList.map((p) => p.id));
         const newDefaults = INITIAL_PROOF_PHOTOS.filter((p) => !existingIds.has(p.id));
-        localStorage.setItem(`${STORAGE_PREFIX}real_photos_v4`, 'true');
+        localStorage.setItem(`${STORAGE_PREFIX}real_photos_v5`, 'true');
         return [...newDefaults, ...updatedList];
       }
       return parsed;

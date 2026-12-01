@@ -103,7 +103,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
   const heroBadgeText = config.heroBadge || 'Kost Khusus Putri · Nyaman & Aman';
   const heroTitleText = config.heroTitle || `${config.name} — Hunian Bersih & Nyaman di Jakarta Timur`;
   const heroSubtitleText = config.heroSubtitle || 'Hunian tenang dan aman khusus mahasiswi & karyawati dengan parkir luas, dapur lengkap, dan penjagaan 24 jam.';
-  const heroImageSrc = config.heroImageUrl || localStorage.getItem('kost_custom_hero_image') || '/assets/aistudio/image_e86e96b6.png';
+  const heroImageSrc = config.heroImageUrl || localStorage.getItem('kost_custom_hero_image') || '/images/fasad-depan.png';
   const floor1PriceDisplay = config.floor1Price || 1000000;
   const floor2PriceDisplay = config.floor2Price || 1500000;
 
@@ -564,7 +564,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
 
                 <div className="aspect-16/9 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
-                    src="/assets/aistudio/image_f70beb5a.png"
+                    src="/images/kamar-standard.png"
                     alt="Kamar Standard Lantai 1"
                     className="w-full h-full object-cover"
                   />
@@ -624,7 +624,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
 
                 <div className="aspect-16/9 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
-                    src="/assets/aistudio/image_84e010f4.png"
+                    src="/images/kamar-vip.png"
                     alt="Kamar VIP Lantai 2"
                     className="w-full h-full object-cover"
                   />

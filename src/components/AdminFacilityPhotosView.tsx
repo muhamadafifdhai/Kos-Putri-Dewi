@@ -283,7 +283,7 @@ export const AdminFacilityPhotosView: React.FC = () => {
 
         <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-44 sm:h-56 w-full flex items-center justify-center">
           <img
-            src={config.heroImageUrl || localStorage.getItem('kost_custom_hero_image') || '/assets/aistudio/image_e86e96b6.png'}
+            src={config.heroImageUrl || localStorage.getItem('kost_custom_hero_image') || '/images/fasad-depan.png'}
             alt="Tampak Depan Landing Page Kost"
             className="w-full h-full object-cover object-center"
           />

@@ -1,11 +1,11 @@
 import { Room, Tenant, Payment, AuditLog, KostConfig, Announcement, TechnicianPartner, GuestEntry, SecurityNightCheck } from '../types/kost';
 import { encryptSensitiveData } from '../utils/security';
 
-export const HERO_IMAGE = '/assets/aistudio/image_e86e96b6.png';
-export const ROOM_IMAGE = '/assets/aistudio/image_f70beb5a.png';
-export const ROOM_VIP_IMAGE = '/assets/aistudio/image_84e010f4.png';
-export const AVATAR_MALE = '/src/assets/images/avatar_tenant_male_1790125452403.jpg';
-export const AVATAR_FEMALE = '/src/assets/images/avatar_tenant_female_1790125465771.jpg';
+export const HERO_IMAGE = '/images/fasad-depan.png';
+export const ROOM_IMAGE = '/images/kamar-standard.png';
+export const ROOM_VIP_IMAGE = '/images/kamar-vip.png';
+export const AVATAR_MALE = '/images/avatar-male.jpg';
+export const AVATAR_FEMALE = '/images/avatar-female.jpg';
 export const QRIS_IMAGE = '/qris.svg';
 
 export const DEFAULT_KOST_CONFIG: KostConfig = {
@@ -41,7 +41,7 @@ export const DEFAULT_KOST_CONFIG: KostConfig = {
   heroTitle: 'Kost Putri Dewi — Hunian Nyaman & Aman Khusus Putri di Cipinang Cempedak',
   heroSubtitle: 'Tempat tinggal terbaik bagi mahasiswi dan karyawati yang mengutamakan privasi, kenyamanan belajar, ketenangan istirahat, serta sistem keamanan 24 jam dengan suasana kekeluargaan yang ramah.',
   heroBadge: 'Hunian Khusus Putri Bersih, Asri, & Tenang di Jakarta Timur',
-  heroImageUrl: '/assets/aistudio/image_e86e96b6.png',
+  heroImageUrl: '/images/fasad-depan.png',
   heroImageCaption: 'Bebas banjir, lingkungan asri sejuk, pagar kokoh & kanopi parkir terlindung.',
   promoBanner: 'Promo Penghuni Baru: Gratis Biaya Parkir Mobil/Motor & Akses WiFi Fiber Optic Tanpa Batas',
   floor1Price: 1000000,
@@ -160,7 +160,7 @@ export const INITIAL_ROOMS: Room[] = [
     status: 'occupied',
     currentTenantId: 'tenant-1',
     currentTenantName: 'Riska Ramadhani',
-    photoUrl: '/assets/aistudio/image_f70beb5a.png',
+    photoUrl: '/images/kamar-standard.png',
   },
   {
     id: 'room-102',
@@ -173,7 +173,7 @@ export const INITIAL_ROOMS: Room[] = [
     status: 'occupied',
     currentTenantId: 'tenant-2',
     currentTenantName: 'Amanda Putri Lestari',
-    photoUrl: '/assets/aistudio/image_f70beb5a.png',
+    photoUrl: '/images/kamar-standard.png',
   },
   {
     id: 'room-103',
@@ -184,7 +184,7 @@ export const INITIAL_ROOMS: Room[] = [
     size: '10 x 6 m',
     facilities: ['AC', 'Kasur Springbed', 'Lemari Pakaian', 'Meja Belajar', 'WiFi Cepat', 'Kamar Mandi Luar'],
     status: 'available',
-    photoUrl: '/assets/aistudio/image_f70beb5a.png',
+    photoUrl: '/images/kamar-standard.png',
   },
   {
     id: 'room-104',
@@ -197,7 +197,7 @@ export const INITIAL_ROOMS: Room[] = [
     status: 'occupied',
     currentTenantId: 'tenant-3',
     currentTenantName: 'Dinda Ayu Prasetya',
-    photoUrl: '/assets/aistudio/image_f70beb5a.png',
+    photoUrl: '/images/kamar-standard.png',
   },
   {
     id: 'room-105',
@@ -209,7 +209,7 @@ export const INITIAL_ROOMS: Room[] = [
     facilities: ['AC', 'Kasur Springbed', 'Lemari Pakaian', 'Meja Belajar', 'WiFi Cepat', 'Kamar Mandi Luar'],
     status: 'maintenance',
     notes: 'Pengecatan dinding berkala dan servis AC rutin',
-    photoUrl: '/assets/aistudio/image_f70beb5a.png',
+    photoUrl: '/images/kamar-standard.png',
   },
 
   // Lantai 2 (5 Kamar: Luas 15x10 m, Sewa Rp 1.500.000, Fasilitas: AC, Lemari, Meja, Kamar Mandi Dalam, Kasur, WiFi)
@@ -224,7 +224,7 @@ export const INITIAL_ROOMS: Room[] = [
     status: 'occupied',
     currentTenantId: 'tenant-4',
     currentTenantName: 'Siti Nurhaliza',
-    photoUrl: '/assets/aistudio/image_84e010f4.png',
+    photoUrl: '/images/kamar-vip.png',
   },
   {
     id: 'room-202',
@@ -237,7 +237,7 @@ export const INITIAL_ROOMS: Room[] = [
     status: 'occupied',
     currentTenantId: 'tenant-5',
     currentTenantName: 'Farah Pratami',
-    photoUrl: '/assets/aistudio/image_84e010f4.png',
+    photoUrl: '/images/kamar-vip.png',
   },
   {
     id: 'room-203',
@@ -250,7 +250,7 @@ export const INITIAL_ROOMS: Room[] = [
     status: 'occupied',
     currentTenantId: 'tenant-6',
     currentTenantName: 'dr. Karina Wijaya',
-    photoUrl: '/assets/aistudio/image_84e010f4.png',
+    photoUrl: '/images/kamar-vip.png',
   },
   {
     id: 'room-204',
@@ -261,7 +261,7 @@ export const INITIAL_ROOMS: Room[] = [
     size: '15 x 10 m',
     facilities: ['AC', 'Kamar Mandi Dalam', 'Kasur Springbed', 'Lemari Pakaian', 'Meja Belajar', 'WiFi Cepat'],
     status: 'available',
-    photoUrl: '/assets/aistudio/image_84e010f4.png',
+    photoUrl: '/images/kamar-vip.png',
   },
   {
     id: 'room-205',
@@ -273,7 +273,7 @@ export const INITIAL_ROOMS: Room[] = [
     facilities: ['AC', 'Kamar Mandi Dalam', 'Kasur Springbed', 'Lemari Pakaian', 'Meja Belajar', 'WiFi Cepat'],
     status: 'occupied',
     currentTenantId: 'tenant-7',
-    photoUrl: '/assets/aistudio/image_84e010f4.png',
+    photoUrl: '/images/kamar-vip.png',
     currentTenantName: 'Nabila Syahrani Putri',
   },
 ];
