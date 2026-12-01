@@ -1,0 +1,13 @@
+services:
+  kost-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kost-griyo-putri
+    restart: unless-stopped
+    ports:
+      # Port host : port container
+      # Ganti "80:80" menjadi "3000:80" atau port lain jika port 80 di server Anda sudah terpakai
+      - "80:80"
+    environment:
+      - NODE_ENV=production

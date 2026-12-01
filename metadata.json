@@ -1,0 +1,6 @@
+{
+  "name": "KostPro - Sistem Manajemen Kost Modern",
+  "description": "Aplikasi manajemen data kost modern dengan monitoring kamar real-time, pencatatan pembayaran bulanan, input data penghuni aman berenkripsi, autentikasi JWT, dan integrasi backend Golang + PostgreSQL NeonDB.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
