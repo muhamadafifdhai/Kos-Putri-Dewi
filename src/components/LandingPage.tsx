@@ -94,18 +94,35 @@ interface LandingPageProps {
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBookingSuccess, onGoToAdminCms }) => {
-  const { config, rooms, submitPublicBooking, loginAsTenant, updateKostConfig } = useKost();
+  const { config, rooms, isCloudConnected, submitPublicBooking, loginAsTenant, updateKostConfig } = useKost();
 
   const themeAccent = THEME_ACCENTS[config.landingThemeColor || 'emerald'] || THEME_ACCENTS.emerald;
   const heroLayout = config.landingHeroLayout || 'split';
 
-  // Dynamic Landing Page CMS Values
+  // Available Rooms & Floor Groupings (Live from Firebase)
+  const availableRooms = rooms.filter((r) => r.status === 'available');
+  const floor1Rooms = rooms.filter((r) => r.floor === 1);
+  const floor2Rooms = rooms.filter((r) => r.floor === 2);
+  const floor1Available = floor1Rooms.filter((r) => r.status === 'available').length;
+  const floor2Available = floor2Rooms.filter((r) => r.status === 'available').length;
+
+  // Dynamic Landing Page Values synced from Firebase Config & Rooms
   const heroBadgeText = config.heroBadge || 'Kost Khusus Putri · Nyaman & Aman';
   const heroTitleText = config.heroTitle || `${config.name} — Hunian Bersih & Nyaman di Jakarta Timur`;
   const heroSubtitleText = config.heroSubtitle || 'Hunian tenang dan aman khusus mahasiswi & karyawati dengan parkir luas, dapur lengkap, dan penjagaan 24 jam.';
   const heroImageSrc = config.heroImageUrl || localStorage.getItem('kost_custom_hero_image') || '/images/fasad-depan.png';
-  const floor1PriceDisplay = config.floor1Price || 1000000;
-  const floor2PriceDisplay = config.floor2Price || 1500000;
+  const floor1PriceDisplay = floor1Rooms[0]?.priceMonthly ?? config.floor1Price ?? 1000000;
+  const floor2PriceDisplay = floor2Rooms[0]?.priceMonthly ?? config.floor2Price ?? 1500000;
+  const floor1Photo = floor1Rooms.find((r) => r.photoUrl)?.photoUrl || '/images/kamar-standard.png';
+  const floor2Photo = floor2Rooms.find((r) => r.photoUrl)?.photoUrl || '/images/kamar-vip.png';
+  const floor1Size = floor1Rooms[0]?.size || '10 x 6 m';
+  const floor2Size = floor2Rooms[0]?.size || '15 x 10 m';
+  const floor1Facilities = floor1Rooms[0]?.facilities?.length
+    ? floor1Rooms[0].facilities
+    : ['Kamar Mandi Luar Bersih', 'AC Split Dingin', 'Kasur Springbed & Lemari', 'WiFi Cepat & Parkiran'];
+  const floor2Facilities = floor2Rooms[0]?.facilities?.length
+    ? floor2Rooms[0].facilities
+    : ['Kamar Mandi Dalam', 'Ruang Ekstra Luas', 'AC Split Inverter', 'Kasur Springbed & Lemari'];
 
   const [directPhotoSuccess, setDirectPhotoSuccess] = useState(false);
 
@@ -142,13 +159,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
   const [regEmergencyName, setRegEmergencyName] = useState('');
   const [regEmergencyPhone, setRegEmergencyPhone] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
-
-  // Available Rooms
-  const availableRooms = rooms.filter((r) => r.status === 'available' || r.status === 'reserved');
-  const floor1Rooms = rooms.filter((r) => r.floor === 1);
-  const floor2Rooms = rooms.filter((r) => r.floor === 2);
-  const floor1Available = floor1Rooms.filter((r) => r.status === 'available').length;
-  const floor2Available = floor2Rooms.filter((r) => r.status === 'available').length;
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
@@ -551,13 +561,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
 
       {/* 5. PILIHAN KAMAR & HARGA */}
       <section id="section-kamar" className="py-12 bg-slate-50 border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
-          <div className="text-center max-w-xl mx-auto space-y-1">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+          <div className="text-center max-w-xl mx-auto space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>
+                {isCloudConnected
+                  ? `Live Firebase · ${availableRooms.length} dari ${rooms.length} Kamar Tersedia`
+                  : `${availableRooms.length} dari ${rooms.length} Kamar Tersedia`}
+              </span>
+            </div>
             <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
               Pilihan Kamar &amp; Harga Sewa
             </h2>
             <p className="text-xs text-slate-500">
-              Biaya transparan bulanan tanpa biaya tersembunyi.
+              Ketersediaan, fasilitas, foto, dan harga kamar otomatis mengikuti data terbaru dari sistem pengelola.
             </p>
           </div>
 
@@ -566,15 +584,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
             <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4 flex flex-col justify-between">
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">Lantai 1 · Standard</span>
+                  <span className="text-xs font-bold text-slate-700">
+                    Lantai 1 · {floor1Rooms[0]?.type || 'Standard'} ({floor1Rooms.length} Kamar · {floor1Size})
+                  </span>
                   <span className={`text-[11px] font-semibold px-2 py-0.5 rounded ${floor1Available > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
-                    {floor1Available > 0 ? `${floor1Available} Kamar Kosong` : 'Penuh'}
+                    {floor1Available > 0 ? `${floor1Available}/${floor1Rooms.length} Kamar Kosong` : 'Penuh'}
                   </span>
                 </div>
 
                 <div className="aspect-16/9 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
-                    src="/images/kamar-standard.png"
+                    src={floor1Photo}
                     alt="Kamar Standard Lantai 1"
                     className="w-full h-full object-cover"
                   />
@@ -591,57 +611,52 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
                 </div>
 
                 <ul className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Kamar Mandi Luar Bersih &amp; Terawat</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>AC Split Dingin Hemat Listrik</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Springbed Single, Lemari &amp; Meja Kerja</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Akses Dapur Bersama, WiFi, &amp; Parkiran</span>
-                  </li>
+                  {floor1Facilities.slice(0, 6).map((fac, idx) => (
+                    <li key={idx} className="flex items-center gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{fac}</span>
+                    </li>
+                  ))}
                 </ul>
               </div>
 
               <button
                 type="button"
+                disabled={floor1Available === 0}
                 onClick={() => {
                   const firstAvail = floor1Rooms.find((r) => r.status === 'available');
-                  handleSelectRoomForBooking(firstAvail ? firstAvail.id : floor1Rooms[0].id);
+                  if (firstAvail) {
+                    handleSelectRoomForBooking(firstAvail.id);
+                  }
                 }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Pilih Kamar Lantai 1
+                {floor1Available > 0 ? 'Pilih Kamar Lantai 1' : 'Semua Kamar Lantai 1 Terisi'}
               </button>
             </div>
 
-            {/* Lantai 2: VIP */}
+            {/* Lantai 2: Deluxe */}
             <div className="p-5 rounded-2xl bg-white border-2 border-emerald-600 shadow-sm space-y-4 flex flex-col justify-between relative">
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-700">Lantai 2 · VIP Kamar Mandi Dalam</span>
+                  <span className="text-xs font-bold text-emerald-700">
+                    Lantai 2 · {floor2Rooms[0]?.type || 'Deluxe'} ({floor2Rooms.length} Kamar · {floor2Size})
+                  </span>
                   <span className={`text-[11px] font-semibold px-2 py-0.5 rounded ${floor2Available > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
-                    {floor2Available > 0 ? `${floor2Available} Kamar Kosong` : 'Penuh'}
+                    {floor2Available > 0 ? `${floor2Available}/${floor2Rooms.length} Kamar Kosong` : 'Penuh'}
                   </span>
                 </div>
 
                 <div className="aspect-16/9 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
-                    src="/images/kamar-vip.png"
-                    alt="Kamar VIP Lantai 2"
+                    src={floor2Photo}
+                    alt="Kamar Deluxe Lantai 2"
                     className="w-full h-full object-cover"
                   />
                 </div>
 
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900">Kamar VIP (Lantai 2)</h3>
+                  <h3 className="text-lg font-bold text-slate-900">Kamar Deluxe (Lantai 2)</h3>
                   <div className="flex items-baseline gap-1 mt-1">
                     <span className="text-2xl font-extrabold text-slate-900 font-mono">
                       {formatRupiah(floor2PriceDisplay)}
@@ -651,35 +666,139 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
                 </div>
 
                 <ul className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                  <li className="flex items-center gap-2 font-medium text-slate-800">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Kamar Mandi Dalam (Shower &amp; Kloset Duduk)</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Kamar Ekstra Luas dengan Jendela Terang</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>AC Split Inverter Dingin Sejuk</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Springbed Single, Lemari &amp; Meja Kerja</span>
-                  </li>
+                  {floor2Facilities.slice(0, 6).map((fac, idx) => (
+                    <li key={idx} className="flex items-center gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{fac}</span>
+                    </li>
+                  ))}
                 </ul>
               </div>
 
               <button
                 type="button"
+                disabled={floor2Available === 0}
                 onClick={() => {
                   const firstAvail = floor2Rooms.find((r) => r.status === 'available');
-                  handleSelectRoomForBooking(firstAvail ? firstAvail.id : floor2Rooms[0].id);
+                  if (firstAvail) {
+                    handleSelectRoomForBooking(firstAvail.id);
+                  }
                 }}
-                className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold ${themeAccent.primaryButton} shadow-xs cursor-pointer`}
+                className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold ${themeAccent.primaryButton} shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed`}
               >
-                Pilih Kamar Lantai 2
+                {floor2Available > 0 ? 'Pilih Kamar Lantai 2' : 'Semua Kamar Lantai 2 Terisi'}
               </button>
+            </div>
+          </div>
+
+          {/* LIVE PER-ROOM STATUS GRID FROM FIREBASE */}
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  Daftar Kondisi &amp; Isi Kamar Saat Ini
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Klik kamar berstatus <strong className="text-emerald-700">Kosong</strong> untuk langsung mengisi formulir pemesanan.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Kosong ({availableRooms.length})
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-slate-400" />
+                  Terisi ({rooms.filter((r) => r.status === 'occupied').length})
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  Perawatan/Dipesan ({rooms.filter((r) => r.status === 'maintenance' || r.status === 'reserved').length})
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {rooms.map((room) => {
+                const isAvail = room.status === 'available';
+                const statusBadge =
+                  room.status === 'available'
+                    ? { text: 'Kosong', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+                    : room.status === 'occupied'
+                      ? { text: 'Terisi', cls: 'bg-slate-100 text-slate-700 border-slate-200' }
+                      : room.status === 'reserved'
+                        ? { text: 'Dipesan', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
+                        : { text: 'Perawatan', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
+
+                return (
+                  <div
+                    key={room.id}
+                    className={`rounded-xl border bg-white p-3 flex flex-col justify-between gap-2.5 transition-all ${
+                      isAvail ? 'border-emerald-200 shadow-2xs hover:border-emerald-400' : 'border-slate-200 opacity-85'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="aspect-16/10 rounded-lg overflow-hidden bg-slate-100 border border-slate-100 relative">
+                        <img
+                          src={room.photoUrl || (room.floor === 1 ? '/images/kamar-standard.png' : '/images/kamar-vip.png')}
+                          alt={`Kamar ${room.number}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className={`absolute top-1.5 right-1.5 text-[10px] font-bold px-2 py-0.5 rounded border ${statusBadge.cls}`}>
+                          {statusBadge.text}
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            Kamar {room.number}
+                          </span>
+                          <span className="text-[10px] font-medium text-slate-500">
+                            Lt.{room.floor} · {room.type}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold font-mono text-emerald-700 mt-0.5">
+                          {formatRupiah(room.priceMonthly)}
+                          <span className="text-[10px] font-normal text-slate-400">/bln</span>
+                        </p>
+                        <p className="text-[10px] text-slate-500 mt-0.5">
+                          Luas {room.size}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {room.facilities.slice(0, 3).map((fac, idx) => (
+                          <span
+                            key={idx}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-600"
+                          >
+                            {fac}
+                          </span>
+                        ))}
+                        {room.facilities.length > 3 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-50 text-slate-500">
+                            +{room.facilities.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!isAvail}
+                      onClick={() => handleSelectRoomForBooking(room.id)}
+                      className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition-colors ${
+                        isAvail
+                          ? `${themeAccent.primaryButton} cursor-pointer`
+                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      {isAvail ? 'Pesan Kamar Ini' : statusBadge.text}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -772,10 +891,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
                   required
                   className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
-                  <option value="">-- Pilih Kamar Tersedia --</option>
+                  <option value="">
+                    {availableRooms.length > 0
+                      ? '-- Pilih Kamar Tersedia --'
+                      : '-- Maaf, Semua Kamar Sedang Penuh --'}
+                  </option>
                   {availableRooms.map((r) => (
                     <option key={r.id} value={r.id}>
-                      Kamar {r.number} (Lantai {r.floor}) - {formatRupiah(r.priceMonthly)}/bln
+                      Kamar {r.number} (Lantai {r.floor} · {r.type}) - {formatRupiah(r.priceMonthly)}/bln
                     </option>
                   ))}
                 </select>

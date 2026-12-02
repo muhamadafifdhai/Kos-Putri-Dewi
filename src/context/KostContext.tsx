@@ -5,7 +5,9 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   BookingRequestRecord,
   deleteDocFromCloud,
+  fetchAllCloudData,
   markBookingRequestStatus,
+  mergeRoomsWithTenRoomCatalog,
   resolveCloudRole,
   saveAnnouncementToCloud,
   saveAuditLogToCloud,
@@ -18,12 +20,14 @@ import {
   saveRoomToCloud,
   saveTechnicianToCloud,
   saveTenantToCloud,
-  seedInitialFirestoreIfEmpty,
+  seedMissingCollectionsToCloud,
   subscribeAdminCollections,
   subscribeBookingRequests,
   subscribePublicCollections,
   subscribeTenantScopedCollections,
   submitBookingRequestToCloud,
+  syncPublicRoomsFromRooms,
+  syncWebDataToCloud,
   tenantMarkPaymentPaidInCloud,
 } from '../services/firestoreSync';
 import {
@@ -76,6 +80,10 @@ interface KostContextType {
   firebaseUser: User | null;
   isAuthReady: boolean;
   isCloudConnected: boolean;
+  isSyncingCloud: boolean;
+  lastCloudSyncAt: string | null;
+  syncWebToCloud: () => Promise<{ success: boolean; message: string }>;
+  syncCloudToWeb: () => Promise<{ success: boolean; message: string }>;
   themeTemplate: ThemeTemplate;
   setThemeTemplate: (theme: ThemeTemplate) => void;
   switchRole: (role: UserRole, targetTenantId?: string) => void;
@@ -288,6 +296,8 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
+  const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
   const hasSeededRef = useRef<boolean>(false);
   const processingBookingsRef = useRef<Set<string>>(new Set());
   const roomsRef = useRef<Room[]>(rooms);
@@ -353,8 +363,32 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const nextConfig = { ...config, ...updates };
     setConfig(nextConfig);
+
+    const updatedRoomsForCloud: Room[] = [];
+    if (updates.floor1Price !== undefined || updates.floor2Price !== undefined) {
+      setRooms((prev) =>
+        prev.map((r) => {
+          const nextPrice =
+            r.floor === 1 && updates.floor1Price !== undefined
+              ? updates.floor1Price
+              : r.floor === 2 && updates.floor2Price !== undefined
+                ? updates.floor2Price
+                : r.priceMonthly;
+          if (nextPrice !== r.priceMonthly) {
+            const updatedRoom = { ...r, priceMonthly: nextPrice };
+            updatedRoomsForCloud.push(updatedRoom);
+            return updatedRoom;
+          }
+          return r;
+        })
+      );
+    }
+
     if (auth.currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
       void savePublicConfigToCloud(nextConfig);
+      updatedRoomsForCloud.forEach((r) => {
+        void saveRoomToCloud(r);
+      });
     }
     addAuditLog('UPDATE_CONFIG', 'Memperbarui konfigurasi sistem & tampilan landing page kost', 'PARAMETERIZED_SQL');
   };
@@ -1321,27 +1355,26 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
           conditionAfter: data.condition,
           notes: data.damageDescription,
         };
+        const updatedItem: InventoryItem = {
+          ...existing,
+          condition: data.condition,
+          lastCheckedDate: today,
+          notes: `[Laporan Penghuni ${data.reporterName}]: ${data.damageDescription}`,
+          reportedByTenant: {
+            tenantName: data.reporterName,
+            reportDate: today,
+            description: data.damageDescription,
+            phone: data.reporterPhone,
+          },
+          maintenanceHistory: [newRecord, ...(existing.maintenanceHistory || [])],
+        };
 
         setInventory((prev) =>
-          prev.map((item) => {
-            if (item.id === targetItemId) {
-              return {
-                ...item,
-                condition: data.condition,
-                lastCheckedDate: today,
-                notes: `[Laporan Penghuni ${data.reporterName}]: ${data.damageDescription}`,
-                reportedByTenant: {
-                  tenantName: data.reporterName,
-                  reportDate: today,
-                  description: data.damageDescription,
-                  phone: data.reporterPhone,
-                },
-                maintenanceHistory: [newRecord, ...(item.maintenanceHistory || [])],
-              };
-            }
-            return item;
-          })
+          prev.map((item) => (item.id === targetItemId ? updatedItem : item))
         );
+        if (auth.currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
+          void saveInventoryToCloud(updatedItem);
+        }
       }
     } else {
       const categoryPrefix = (data.category || 'other').slice(0, 4).toUpperCase();
@@ -1383,6 +1416,9 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       setInventory((prev) => [newItem, ...prev]);
+      if (auth.currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
+        void saveInventoryToCloud(newItem);
+      }
     }
 
     addAuditLog(
@@ -1453,13 +1489,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       onPublicRooms: (publicRooms) => {
         if (auth.currentUser?.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL) {
-          setRooms((prev) => {
-            const prevMap = new Map(prev.map((r) => [r.id, r]));
-            return publicRooms.map((pr) => ({
-              ...prevMap.get(pr.id),
-              ...pr,
-            }));
-          });
+          setRooms(mergeRoomsWithTenRoomCatalog(publicRooms));
         }
         setIsCloudConnected(true);
       },
@@ -1476,10 +1506,110 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const latestDataRef = useRef({
+    config,
+    rooms,
+    tenants,
+    payments,
+    inventory,
+    announcements,
+    proofPhotos,
+    technicians,
+    guests,
+    nightChecks,
+    auditLogs,
+  });
+
+  latestDataRef.current = {
+    config,
+    rooms,
+    tenants,
+    payments,
+    inventory,
+    announcements,
+    proofPhotos,
+    technicians,
+    guests,
+    nightChecks,
+    auditLogs,
+  };
+
+  const syncWebToCloud = async (): Promise<{ success: boolean; message: string }> => {
+    if (auth.currentUser?.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL) {
+      return {
+        success: false,
+        message: `Hubungkan akun Google ${BOOTSTRAPPED_ADMIN_EMAIL} terlebih dahulu untuk menyinkronkan ke Cloud.`,
+      };
+    }
+    setIsSyncingCloud(true);
+    try {
+      const { syncedCount } = await syncWebDataToCloud(latestDataRef.current);
+      const stamp = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLastCloudSyncAt(stamp);
+      setIsCloudConnected(true);
+      addAuditLog(
+        'CLOUD_SYNC_PUSH',
+        `Sinkronisasi penuh ${syncedCount} dokumen web ke Cloud Firestore (${BOOTSTRAPPED_ADMIN_EMAIL}) berhasil.`,
+        'PARAMETERIZED_SQL'
+      );
+      return {
+        success: true,
+        message: `Berhasil menyinkronkan ${syncedCount} data web ke Cloud Firestore (${stamp}).`,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Gagal menyinkronkan data ke Cloud.';
+      return { success: false, message: msg };
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  const syncCloudToWeb = async (): Promise<{ success: boolean; message: string }> => {
+    if (auth.currentUser?.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL) {
+      return {
+        success: false,
+        message: `Hubungkan akun Google ${BOOTSTRAPPED_ADMIN_EMAIL} terlebih dahulu untuk memuat data Cloud.`,
+      };
+    }
+    setIsSyncingCloud(true);
+    try {
+      const cloud = await fetchAllCloudData();
+      if (cloud.config) setConfig((prev) => ({ ...prev, ...cloud.config }));
+      if (cloud.rooms) setRooms(mergeRoomsWithTenRoomCatalog(cloud.rooms));
+      if (cloud.tenants) setTenants(cloud.tenants);
+      if (cloud.payments) setPayments(cloud.payments);
+      if (cloud.inventory) setInventory(cloud.inventory);
+      if (cloud.announcements) setAnnouncements(cloud.announcements);
+      if (cloud.proofPhotos) setProofPhotos(cloud.proofPhotos);
+      if (cloud.technicians) setTechnicians(cloud.technicians);
+      if (cloud.guests) setGuests(cloud.guests);
+      if (cloud.nightChecks) setNightChecks(cloud.nightChecks);
+      if (cloud.auditLogs) setAuditLogs(cloud.auditLogs);
+      const stamp = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLastCloudSyncAt(stamp);
+      setIsCloudConnected(true);
+      return {
+        success: true,
+        message: `Data web berhasil diperbarui dari Cloud Firestore (${stamp}).`,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Gagal memuat data dari Cloud.';
+      return { success: false, message: msg };
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
   // Firebase Auth state & private role-scoped Firestore subscriptions
   useEffect(() => {
     let privateUnsubs: (() => void)[] = [];
     let isDisposed = false;
+
+    const markSyncedNow = () => {
+      setLastCloudSyncAt(
+        new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+    };
 
     const promotePendingBooking = async (bk: BookingRequestRecord) => {
       if (processingBookingsRef.current.has(bk.id)) return;
@@ -1492,7 +1622,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
             id: bk.roomId,
             number: bk.roomNumber,
             floor: Number(bk.roomNumber.startsWith('2') ? 2 : 1) as 1 | 2,
-            type: (bk.roomNumber.startsWith('2') ? 'VIP' : 'Standard') as Room['type'],
+            type: (bk.roomNumber.startsWith('2') ? 'Deluxe' : 'Standard') as Room['type'],
             priceMonthly: bk.monthlyRate,
             size: '3x4 m',
             facilities: ['Kasur', 'Lemari', 'WiFi'],
@@ -1572,6 +1702,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }),
         ]);
         await markBookingRequestStatus(bk.id, 'processed');
+        markSyncedNow();
       } catch (error) {
         processingBookingsRef.current.delete(bk.id);
         console.error('Gagal memproses booking masuk:', error);
@@ -1594,19 +1725,9 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!hasSeededRef.current) {
           hasSeededRef.current = true;
           try {
-            await seedInitialFirestoreIfEmpty({
-              config,
-              rooms,
-              tenants,
-              payments,
-              inventory,
-              announcements,
-              proofPhotos,
-              technicians,
-              guests,
-              nightChecks,
-              auditLogs,
-            });
+            await seedMissingCollectionsToCloud(latestDataRef.current);
+            await syncPublicRoomsFromRooms();
+            markSyncedNow();
           } catch (err) {
             console.error('Initial seed warning:', err);
           }
@@ -1615,9 +1736,20 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         privateUnsubs = [
           ...subscribeAdminCollections({
-            onRooms: (list) => setRooms(list),
-            onTenants: (list) => setTenants(list),
-            onPayments: (list) => setPayments(list),
+            onRooms: (list) => {
+              const merged = mergeRoomsWithTenRoomCatalog(list);
+              setRooms(merged);
+              void syncPublicRoomsFromRooms(merged);
+              markSyncedNow();
+            },
+            onTenants: (list) => {
+              setTenants(list);
+              markSyncedNow();
+            },
+            onPayments: (list) => {
+              setPayments(list);
+              markSyncedNow();
+            },
             onInventory: (list) => setInventory(list),
             onTechnicians: (list) => setTechnicians(list),
             onGuests: (list) => setGuests(list),
@@ -1639,6 +1771,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 scopedTenants.forEach((t) => map.set(t.id, t));
                 return Array.from(map.values());
               });
+              markSyncedNow();
             }
           },
           onPayments: (scopedPayments) => {
@@ -1648,6 +1781,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 scopedPayments.forEach((p) => map.set(p.id, p));
                 return Array.from(map.values());
               });
+              markSyncedNow();
             }
           },
         });
@@ -1692,6 +1826,10 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
         firebaseUser,
         isAuthReady,
         isCloudConnected,
+        isSyncingCloud,
+        lastCloudSyncAt,
+        syncWebToCloud,
+        syncCloudToWeb,
         themeTemplate,
         setThemeTemplate,
         switchRole,

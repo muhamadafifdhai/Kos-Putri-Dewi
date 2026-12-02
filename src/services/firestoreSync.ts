@@ -28,8 +28,47 @@ import {
 } from '../types/kost';
 import { OperationType, handleFirestoreError } from '../utils/firestoreErrors';
 import { clampString, compressImageForCloud } from '../utils/imageCompress';
+import { INITIAL_ROOMS } from '../data/initialData';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'muhamad.afif634@smk.belajar.id';
+
+export function getCleanTenRoomCatalog(): Room[] {
+  return INITIAL_ROOMS.map((r) => ({
+    ...r,
+    facilities: [...r.facilities],
+    status: 'available',
+    currentTenantId: undefined,
+    currentTenantName: undefined,
+    notes: undefined,
+  }));
+}
+
+export function mergeRoomsWithTenRoomCatalog(cloudRooms: Room[]): Room[] {
+  const catalog = getCleanTenRoomCatalog();
+  const map = new Map<string, Room>(catalog.map((r) => [r.id, r]));
+
+  for (const cloudRoom of cloudRooms) {
+    const base = map.get(cloudRoom.id);
+    if (base) {
+      map.set(cloudRoom.id, {
+        ...base,
+        ...cloudRoom,
+        size: cloudRoom.size || base.size,
+        photoUrl: cloudRoom.photoUrl || base.photoUrl,
+        facilities:
+          Array.isArray(cloudRoom.facilities) && cloudRoom.facilities.length > 0
+            ? cloudRoom.facilities
+            : base.facilities,
+      });
+    } else {
+      map.set(cloudRoom.id, cloudRoom);
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) =>
+    a.number.localeCompare(b.number, undefined, { numeric: true })
+  );
+}
 
 function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -490,55 +529,534 @@ export interface SeedPayload {
   auditLogs: AuditLog[];
 }
 
-export async function seedInitialFirestoreIfEmpty(seed: SeedPayload): Promise<boolean> {
-  try {
-    const existingCfg = await getDocs(
-      query(collection(db, 'public_config'), where('isPublic', '==', true))
-    );
-    if (!existingCfg.empty) {
-      return false;
-    }
+interface BatchWriteOp {
+  ref: ReturnType<typeof doc>;
+  data: Record<string, unknown>;
+}
 
+async function commitInChunks(ops: BatchWriteOp[], chunkSize = 350): Promise<void> {
+  for (let i = 0; i < ops.length; i += chunkSize) {
+    const chunk = ops.slice(i, i + chunkSize);
     const batch = writeBatch(db);
-    batch.set(doc(db, 'public_config', 'main'), await serializePublicConfig(seed.config));
-
-    for (const r of seed.rooms) {
-      batch.set(doc(db, 'public_rooms', r.id), await serializePublicRoom(r));
-      batch.set(doc(db, 'rooms', r.id), await serializeRoomRecord(r));
+    for (const op of chunk) {
+      batch.set(op.ref, op.data);
     }
-    const tenantEmailMap = new Map(seed.tenants.map((t) => [t.id, t.email]));
-    for (const t of seed.tenants) {
-      batch.set(doc(db, 'tenants', t.id), await serializeTenant(t));
-    }
-    for (const p of seed.payments) {
-      batch.set(doc(db, 'payments', p.id), await serializePayment(p, tenantEmailMap.get(p.tenantId)));
-    }
-    for (const inv of seed.inventory) {
-      batch.set(doc(db, 'inventory', inv.id), serializeInventoryItem(inv));
-    }
-    for (const ann of seed.announcements) {
-      batch.set(doc(db, 'announcements', ann.id), serializeAnnouncement(ann));
-    }
-    for (const photo of seed.proofPhotos) {
-      batch.set(doc(db, 'proof_photos', photo.id), await serializeProofPhoto(photo));
-    }
-    for (const tech of seed.technicians) {
-      batch.set(doc(db, 'technicians', tech.id), serializeTechnician(tech));
-    }
-    for (const guest of seed.guests) {
-      batch.set(doc(db, 'guests', guest.id), serializeGuest(guest));
-    }
-    for (const chk of seed.nightChecks) {
-      batch.set(doc(db, 'night_checks', chk.id), serializeNightCheck(chk));
-    }
-    for (const log of seed.auditLogs.slice(0, 20)) {
-      batch.set(doc(db, 'audit_logs', log.id), serializeAuditLog(log));
-    }
-
     await batch.commit();
-    return true;
+  }
+}
+
+export async function seedMissingCollectionsToCloud(seed: SeedPayload): Promise<boolean> {
+  try {
+    const [
+      cfgSnap,
+      roomsSnap,
+      publicRoomsSnap,
+      tenantsSnap,
+      paymentsSnap,
+      invSnap,
+      annSnap,
+      photosSnap,
+      techSnap,
+      guestsSnap,
+      nightSnap,
+      auditSnap,
+    ] = await Promise.all([
+      getDocs(query(collection(db, 'public_config'), where('isPublic', '==', true))),
+      getDocs(collection(db, 'rooms')),
+      getDocs(query(collection(db, 'public_rooms'), where('isPublic', '==', true))),
+      getDocs(collection(db, 'tenants')),
+      getDocs(collection(db, 'payments')),
+      getDocs(collection(db, 'inventory')),
+      getDocs(query(collection(db, 'announcements'), where('isPublic', '==', true))),
+      getDocs(query(collection(db, 'proof_photos'), where('isPublic', '==', true))),
+      getDocs(collection(db, 'technicians')),
+      getDocs(collection(db, 'guests')),
+      getDocs(collection(db, 'night_checks')),
+      getDocs(collection(db, 'audit_logs')),
+    ]);
+
+    let seededAny = false;
+    const prereqOps: BatchWriteOp[] = [];
+
+    if (cfgSnap.empty) {
+      prereqOps.push({
+        ref: doc(db, 'public_config', 'main'),
+        data: await serializePublicConfig(seed.config),
+      });
+    }
+
+    const catalog = getCleanTenRoomCatalog();
+    const existingRoomsMap = new Map(roomsSnap.docs.map((d) => [d.id, d.data() as Room]));
+    const existingPublicRoomIds = new Set(publicRoomsSnap.docs.map((d) => d.id));
+    const cloudTenants = tenantsSnap.docs.map((d) => d.data() as Tenant);
+    const hasCloudTenants = !tenantsSnap.empty;
+    const activeTenants = cloudTenants.filter((t) => t.isActive);
+    const activeTenantIds = new Set(activeTenants.map((t) => t.id));
+    const activeTenantByRoom = new Map(activeTenants.map((t) => [t.roomId, t]));
+
+    if (roomsSnap.empty && tenantsSnap.empty) {
+      const mergedSeedRooms = mergeRoomsWithTenRoomCatalog(seed.rooms);
+      for (const r of mergedSeedRooms) {
+        if (!existingPublicRoomIds.has(r.id)) {
+          prereqOps.push({
+            ref: doc(db, 'public_rooms', r.id),
+            data: await serializePublicRoom(r),
+          });
+        }
+        prereqOps.push({
+          ref: doc(db, 'rooms', r.id),
+          data: await serializeRoomRecord(r),
+        });
+      }
+    } else {
+      for (const catRoom of catalog) {
+        const existingRoom = existingRoomsMap.get(catRoom.id);
+        const tenantForRoom = hasCloudTenants ? activeTenantByRoom.get(catRoom.id) : undefined;
+        let targetRoom: Room;
+        let roomNeedsWrite = false;
+
+        if (!existingRoom) {
+          targetRoom = tenantForRoom
+            ? {
+                ...catRoom,
+                status: 'occupied',
+                currentTenantId: tenantForRoom.id,
+                currentTenantName: tenantForRoom.fullName,
+              }
+            : catRoom;
+          roomNeedsWrite = true;
+        } else {
+          targetRoom = existingRoom;
+          if (hasCloudTenants) {
+            if (tenantForRoom) {
+              if (
+                existingRoom.status !== 'occupied' ||
+                existingRoom.currentTenantId !== tenantForRoom.id ||
+                existingRoom.currentTenantName !== tenantForRoom.fullName
+              ) {
+                targetRoom = {
+                  ...existingRoom,
+                  status: 'occupied',
+                  currentTenantId: tenantForRoom.id,
+                  currentTenantName: tenantForRoom.fullName,
+                };
+                roomNeedsWrite = true;
+              }
+            } else if (
+              existingRoom.status === 'occupied' &&
+              existingRoom.currentTenantId &&
+              !activeTenantIds.has(existingRoom.currentTenantId)
+            ) {
+              targetRoom = {
+                ...existingRoom,
+                status: 'available',
+                currentTenantId: undefined,
+                currentTenantName: undefined,
+              };
+              roomNeedsWrite = true;
+            }
+          }
+        }
+
+        if (roomNeedsWrite) {
+          prereqOps.push({
+            ref: doc(db, 'rooms', targetRoom.id),
+            data: await serializeRoomRecord(targetRoom),
+          });
+          prereqOps.push({
+            ref: doc(db, 'public_rooms', targetRoom.id),
+            data: await serializePublicRoom(targetRoom),
+          });
+        } else if (!existingPublicRoomIds.has(targetRoom.id)) {
+          prereqOps.push({
+            ref: doc(db, 'public_rooms', targetRoom.id),
+            data: await serializePublicRoom(targetRoom),
+          });
+        }
+      }
+    }
+
+    if (prereqOps.length > 0) {
+      await commitInChunks(prereqOps);
+      seededAny = true;
+    }
+
+    const dependentOps: BatchWriteOp[] = [];
+    const tenantEmailMap = new Map(seed.tenants.map((t) => [t.id, t.email]));
+
+    if (tenantsSnap.empty) {
+      for (const t of seed.tenants) {
+        dependentOps.push({
+          ref: doc(db, 'tenants', t.id),
+          data: await serializeTenant(t),
+        });
+      }
+    }
+
+    if (paymentsSnap.empty) {
+      for (const p of seed.payments) {
+        dependentOps.push({
+          ref: doc(db, 'payments', p.id),
+          data: await serializePayment(p, tenantEmailMap.get(p.tenantId)),
+        });
+      }
+    }
+
+    if (invSnap.empty) {
+      for (const inv of seed.inventory) {
+        dependentOps.push({
+          ref: doc(db, 'inventory', inv.id),
+          data: serializeInventoryItem(inv),
+        });
+      }
+    }
+
+    if (annSnap.empty) {
+      for (const ann of seed.announcements) {
+        dependentOps.push({
+          ref: doc(db, 'announcements', ann.id),
+          data: serializeAnnouncement(ann),
+        });
+      }
+    }
+
+    if (photosSnap.empty) {
+      for (const photo of seed.proofPhotos) {
+        dependentOps.push({
+          ref: doc(db, 'proof_photos', photo.id),
+          data: await serializeProofPhoto(photo),
+        });
+      }
+    }
+
+    if (techSnap.empty) {
+      for (const tech of seed.technicians) {
+        dependentOps.push({
+          ref: doc(db, 'technicians', tech.id),
+          data: serializeTechnician(tech),
+        });
+      }
+    }
+
+    if (guestsSnap.empty) {
+      for (const guest of seed.guests) {
+        dependentOps.push({
+          ref: doc(db, 'guests', guest.id),
+          data: serializeGuest(guest),
+        });
+      }
+    }
+
+    if (nightSnap.empty) {
+      for (const chk of seed.nightChecks) {
+        dependentOps.push({
+          ref: doc(db, 'night_checks', chk.id),
+          data: serializeNightCheck(chk),
+        });
+      }
+    }
+
+    if (auditSnap.empty) {
+      for (const log of seed.auditLogs.slice(0, 20)) {
+        dependentOps.push({
+          ref: doc(db, 'audit_logs', log.id),
+          data: serializeAuditLog(log),
+        });
+      }
+    }
+
+    if (dependentOps.length > 0) {
+      await commitInChunks(dependentOps);
+      seededAny = true;
+    }
+
+    return seededAny;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'seed_initial_data');
+  }
+}
+
+export const seedInitialFirestoreIfEmpty = seedMissingCollectionsToCloud;
+
+export async function syncWebDataToCloud(seed: SeedPayload): Promise<{ syncedCount: number }> {
+  try {
+    const [tenantsSnap, paymentsSnap, guestsSnap, nightSnap, auditSnap] = await Promise.all([
+      getDocs(collection(db, 'tenants')),
+      getDocs(collection(db, 'payments')),
+      getDocs(collection(db, 'guests')),
+      getDocs(collection(db, 'night_checks')),
+      getDocs(collection(db, 'audit_logs')),
+    ]);
+
+    const existingTenants = new Map(
+      tenantsSnap.docs.map((d) => [
+        d.id,
+        {
+          createdAt: d.data()?.createdAt as string | undefined,
+          ownerEmail: d.data()?.ownerEmail as string | undefined,
+        },
+      ])
+    );
+    const existingPayments = new Map(
+      paymentsSnap.docs.map((d) => [
+        d.id,
+        {
+          createdAt: d.data()?.createdAt as string | undefined,
+          ownerEmail: d.data()?.ownerEmail as string | undefined,
+        },
+      ])
+    );
+    const existingGuestIds = new Set(guestsSnap.docs.map((d) => d.id));
+    const existingNightIds = new Set(nightSnap.docs.map((d) => d.id));
+    const existingAuditIds = new Set(auditSnap.docs.map((d) => d.id));
+
+    // Phase 1: Write config + rooms + public_rooms first (required by tenant/payment exists() checks)
+    const phase1Ops: BatchWriteOp[] = [
+      {
+        ref: doc(db, 'public_config', 'main'),
+        data: await serializePublicConfig(seed.config),
+      },
+    ];
+    for (const r of seed.rooms) {
+      phase1Ops.push({
+        ref: doc(db, 'public_rooms', r.id),
+        data: await serializePublicRoom(r),
+      });
+      phase1Ops.push({
+        ref: doc(db, 'rooms', r.id),
+        data: await serializeRoomRecord(r),
+      });
+    }
+    await commitInChunks(phase1Ops);
+
+    // Phase 2: Write tenants, payments, inventory, announcements, photos, technicians, new guests/checks/logs
+    const phase2Ops: BatchWriteOp[] = [];
+    const tenantEmailMap = new Map(seed.tenants.map((t) => [t.id, t.email]));
+
+    for (const t of seed.tenants) {
+      const existing = existingTenants.get(t.id);
+      const effectiveTenant = existing?.ownerEmail && !t.email ? { ...t, email: existing.ownerEmail } : t;
+      phase2Ops.push({
+        ref: doc(db, 'tenants', t.id),
+        data: await serializeTenant(effectiveTenant, existing?.createdAt),
+      });
+    }
+
+    for (const p of seed.payments) {
+      const existing = existingPayments.get(p.id);
+      const ownerEmail = tenantEmailMap.get(p.tenantId) || existing?.ownerEmail;
+      phase2Ops.push({
+        ref: doc(db, 'payments', p.id),
+        data: await serializePayment(p, ownerEmail, existing?.createdAt),
+      });
+    }
+
+    for (const inv of seed.inventory) {
+      phase2Ops.push({
+        ref: doc(db, 'inventory', inv.id),
+        data: serializeInventoryItem(inv),
+      });
+    }
+
+    for (const ann of seed.announcements) {
+      phase2Ops.push({
+        ref: doc(db, 'announcements', ann.id),
+        data: serializeAnnouncement(ann),
+      });
+    }
+
+    for (const photo of seed.proofPhotos) {
+      phase2Ops.push({
+        ref: doc(db, 'proof_photos', photo.id),
+        data: await serializeProofPhoto(photo),
+      });
+    }
+
+    for (const tech of seed.technicians) {
+      phase2Ops.push({
+        ref: doc(db, 'technicians', tech.id),
+        data: serializeTechnician(tech),
+      });
+    }
+
+    for (const guest of seed.guests) {
+      if (!existingGuestIds.has(guest.id)) {
+        phase2Ops.push({
+          ref: doc(db, 'guests', guest.id),
+          data: serializeGuest(guest),
+        });
+      }
+    }
+
+    for (const chk of seed.nightChecks) {
+      if (!existingNightIds.has(chk.id)) {
+        phase2Ops.push({
+          ref: doc(db, 'night_checks', chk.id),
+          data: serializeNightCheck(chk),
+        });
+      }
+    }
+
+    for (const log of seed.auditLogs.slice(0, 20)) {
+      if (!existingAuditIds.has(log.id)) {
+        phase2Ops.push({
+          ref: doc(db, 'audit_logs', log.id),
+          data: serializeAuditLog(log),
+        });
+      }
+    }
+
+    await commitInChunks(phase2Ops);
+
+    // Phase 3: Allowed partial updates for existing guests
+    for (const guest of seed.guests) {
+      if (existingGuestIds.has(guest.id)) {
+        await updateDoc(
+          doc(db, 'guests', guest.id),
+          stripUndefined({
+            status: guest.status,
+            checkOutTime: clampString(guest.checkOutTime, 30),
+            notes: clampString(guest.notes, 300),
+          })
+        );
+      }
+    }
+
+    return { syncedCount: phase1Ops.length + phase2Ops.length };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'sync_web_to_cloud');
+  }
+}
+
+export async function fetchAllCloudData(): Promise<Partial<SeedPayload>> {
+  try {
+    const [
+      cfgSnap,
+      roomsSnap,
+      tenantsSnap,
+      paymentsSnap,
+      invSnap,
+      annSnap,
+      photosSnap,
+      techSnap,
+      guestsSnap,
+      nightSnap,
+      auditSnap,
+    ] = await Promise.all([
+      getDocs(query(collection(db, 'public_config'), where('isPublic', '==', true))),
+      getDocs(collection(db, 'rooms')),
+      getDocs(collection(db, 'tenants')),
+      getDocs(collection(db, 'payments')),
+      getDocs(collection(db, 'inventory')),
+      getDocs(query(collection(db, 'announcements'), where('isPublic', '==', true))),
+      getDocs(query(collection(db, 'proof_photos'), where('isPublic', '==', true))),
+      getDocs(collection(db, 'technicians')),
+      getDocs(collection(db, 'guests')),
+      getDocs(collection(db, 'night_checks')),
+      getDocs(collection(db, 'audit_logs')),
+    ]);
+
+    return {
+      config: !cfgSnap.empty ? (cfgSnap.docs[0].data() as KostConfig) : undefined,
+      rooms: !roomsSnap.empty
+        ? mergeRoomsWithTenRoomCatalog(roomsSnap.docs.map((d) => d.data() as Room))
+        : undefined,
+      tenants: !tenantsSnap.empty ? tenantsSnap.docs.map((d) => d.data() as Tenant) : undefined,
+      payments: !paymentsSnap.empty
+        ? paymentsSnap.docs
+            .map((d) => d.data() as Payment)
+            .sort((a, b) => b.dueDate.localeCompare(a.dueDate))
+        : undefined,
+      inventory: !invSnap.empty ? invSnap.docs.map((d) => d.data() as InventoryItem) : undefined,
+      announcements: !annSnap.empty
+        ? annSnap.docs
+            .map((d) => d.data() as Announcement)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        : undefined,
+      proofPhotos: !photosSnap.empty
+        ? photosSnap.docs
+            .map((d) => d.data() as ProofPhoto)
+            .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+        : undefined,
+      technicians: !techSnap.empty
+        ? techSnap.docs.map((d) => d.data() as TechnicianPartner)
+        : undefined,
+      guests: !guestsSnap.empty
+        ? guestsSnap.docs
+            .map((d) => d.data() as GuestEntry)
+            .sort((a, b) => b.checkInTime.localeCompare(a.checkInTime))
+        : undefined,
+      nightChecks: !nightSnap.empty
+        ? nightSnap.docs
+            .map((d) => d.data() as SecurityNightCheck)
+            .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        : undefined,
+      auditLogs: !auditSnap.empty
+        ? auditSnap.docs
+            .map((d) => d.data() as AuditLog)
+            .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+            .slice(0, 50)
+        : undefined,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'fetch_all_cloud_data');
+  }
+}
+
+export async function syncPublicRoomsFromRooms(sourceRooms?: Room[]): Promise<void> {
+  try {
+    const [roomsSnap, publicSnap] = await Promise.all([
+      sourceRooms ? Promise.resolve(null) : getDocs(collection(db, 'rooms')),
+      getDocs(collection(db, 'public_rooms')),
+    ]);
+
+    const roomsList: Room[] = sourceRooms
+      ? sourceRooms
+      : roomsSnap
+        ? roomsSnap.docs.map((d) => d.data() as Room)
+        : [];
+
+    if (roomsList.length === 0) return;
+
+    const pubMap = new Map(publicSnap.docs.map((d) => [d.id, d.data() as Room]));
+    const ops: BatchWriteOp[] = [];
+
+    for (const r of roomsList) {
+      const pub = pubMap.get(r.id);
+      const facilitiesChanged =
+        !pub ||
+        JSON.stringify(pub.facilities || []) !== JSON.stringify(r.facilities || []);
+      const needsUpdate =
+        !pub ||
+        pub.number !== r.number ||
+        pub.floor !== r.floor ||
+        pub.type !== r.type ||
+        pub.priceMonthly !== r.priceMonthly ||
+        pub.size !== r.size ||
+        pub.status !== r.status ||
+        (pub.photoUrl || '') !== (r.photoUrl || '') ||
+        facilitiesChanged;
+
+      if (needsUpdate) {
+        ops.push({
+          ref: doc(db, 'public_rooms', r.id),
+          data: await serializePublicRoom(r),
+        });
+      }
+    }
+
+    if (ops.length > 0) {
+      await commitInChunks(ops);
+    }
+
+    const roomIds = new Set(roomsList.map((r) => r.id));
+    for (const pubDoc of publicSnap.docs) {
+      if (!roomIds.has(pubDoc.id)) {
+        await deleteDoc(doc(db, 'public_rooms', pubDoc.id));
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'public_rooms');
   }
 }
 
@@ -569,7 +1087,7 @@ export function subscribePublicCollections(handlers: {
     onSnapshot(
       query(collection(db, 'public_rooms'), where('isPublic', '==', true)),
       (snap) => {
-        if (!snap.empty) {
+        if (!snap.empty || !snap.metadata.fromCache) {
           const list = snap.docs
             .map((d) => d.data() as Room)
             .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
