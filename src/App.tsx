@@ -28,6 +28,7 @@ import { LiveClock } from './components/LiveClock';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { THEME_PRESETS } from './utils/themeStyles';
 import { Room, Tenant } from './types/kost';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from './services/firestoreSync';
 import { Building2, Heart, MapPin, ShieldCheck, LogOut, UserCheck, Megaphone, ExternalLink, Cloud } from 'lucide-react';
 
 /**
@@ -122,6 +123,17 @@ const AdminStaffLayout: React.FC = () => {
   const [isQrisManagerOpen, setIsQrisManagerOpen] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [isPreviewingLanding, setIsPreviewingLanding] = useState(false);
+  const [cloudBannerMsg, setCloudBannerMsg] = useState<string | null>(null);
+
+  const isCloudAdminLinked = firebaseUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+
+  const handleConnectCloud = async () => {
+    setCloudBannerMsg(null);
+    const res = await linkCloudGoogle();
+    if (!res.success) {
+      setCloudBannerMsg(res.message);
+    }
+  };
 
   const handleSelectRoom = (room: Room) => {
     setSelectedRoom(room);
@@ -162,15 +174,15 @@ const AdminStaffLayout: React.FC = () => {
           <div className="flex items-center gap-3">
             <LiveClock showDay showSeconds />
 
-            {!firebaseUser && currentUser.role === 'admin' && (
+            {!isCloudAdminLinked && (
               <button
                 type="button"
-                onClick={() => void linkCloudGoogle()}
+                onClick={() => void handleConnectCloud()}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-xs shadow-2xs transition-all cursor-pointer"
-                title="Hubungkan akun Google untuk menyimpan dan menyinkronkan data ke database Cloud Firestore"
+                title="Hubungkan akun Google Admin untuk menerima booking & menyinkronkan data Cloud Firestore"
               >
                 <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Simpan ke Cloud</span>
+                <span>Hubungkan Cloud</span>
               </button>
             )}
 
@@ -186,14 +198,37 @@ const AdminStaffLayout: React.FC = () => {
           </div>
         </div>
 
+        {/* Cloud Sync Banner (Mobile & Desktop) when Admin/Staff is not yet signed in with Google */}
+        {!isCloudAdminLinked && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 no-print">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-amber-900">
+                <span className="font-bold">Sinkronisasi Cloud belum aktif di perangkat ini.</span>{' '}
+                <span>
+                  Hubungkan akun Google Admin agar data booking &amp; penghuni dari HP/laptop lain otomatis masuk ke sini.
+                </span>
+                {cloudBannerMsg && (
+                  <p className="text-red-700 font-semibold mt-1">{cloudBannerMsg}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleConnectCloud()}
+                className="shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Hubungkan Google Admin</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Main Viewport Container */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           {/* Dynamic Operational Content View */}
-          {(activeTab === 'executive' || (activeTab === 'dashboard' && currentUser.role === 'admin')) && (
-            <OwnerDashboardView />
-          )}
+          {activeTab === 'executive' && <OwnerDashboardView />}
 
-          {activeTab === 'dashboard' && currentUser.role !== 'admin' && (
+          {activeTab === 'dashboard' && (
             <DashboardView
               onSelectRoom={handleSelectRoom}
               onGoToPayments={() => setActiveTab('payments')}

@@ -94,7 +94,7 @@ interface LandingPageProps {
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBookingSuccess, onGoToAdminCms }) => {
-  const { config, rooms, addTenant, loginAsTenant, updateKostConfig } = useKost();
+  const { config, rooms, submitPublicBooking, loginAsTenant, updateKostConfig } = useKost();
 
   const themeAccent = THEME_ACCENTS[config.landingThemeColor || 'emerald'] || THEME_ACCENTS.emerald;
   const heroLayout = config.landingHeroLayout || 'split';
@@ -136,6 +136,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
 
   // Self-Registration Modal/Step
   const [isSelfRegModalOpen, setIsSelfRegModalOpen] = useState(false);
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [regNik, setRegNik] = useState('');
   const [regOccupation, setRegOccupation] = useState('');
   const [regEmergencyName, setRegEmergencyName] = useState('');
@@ -194,9 +195,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
     setIsSelfRegModalOpen(true);
   };
 
-  // Submit Step 2: Registrasi Mandiri
-  const handleCompleteSelfRegistration = (e: React.FormEvent) => {
+  // Submit Step 2: Registrasi Mandiri (Simpan ke Cloud Firestore & Masuk Portal)
+  const handleCompleteSelfRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingBooking) return;
     setFormError(null);
 
     const cleanNik = regNik.replace(/[^0-9]/g, '');
@@ -208,38 +210,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
       setFormError('Pekerjaan/kampus wajib diisi.');
       return;
     }
-    if (!regEmergencyPhone.trim()) {
-      setFormError('No. darurat wali wajib diisi.');
+    if (!regEmergencyPhone.trim() || regEmergencyPhone.trim().length < 4) {
+      setFormError('No. darurat wali minimal 4 digit.');
       return;
     }
 
     const selectedRoom = rooms.find((r) => r.id === bookingRoomId);
-    if (!selectedRoom) return;
+    if (!selectedRoom) {
+      setFormError('Kamar yang dipilih tidak ditemukan.');
+      return;
+    }
 
-    const result = addTenant({
-      roomId: selectedRoom.id,
-      roomNumber: selectedRoom.number,
-      fullName: bookingName.trim(),
-      nik: cleanNik,
-      phone: bookingPhone.trim(),
-      emergencyContactName: regEmergencyName.trim() || 'Orang Tua / Wali',
-      emergencyContactPhone: regEmergencyPhone.trim(),
-      occupation: regOccupation.trim(),
-      institution: 'Kost Putri Dewi',
-      startDate: bookingDate,
-      dueDay: 5,
-      monthlyRate: selectedRoom.priceMonthly,
-      depositAmount: 500000,
-      gender: 'female',
-      leaseDurationMonths: 6,
-    });
+    setIsSubmittingBooking(true);
+    try {
+      const result = await submitPublicBooking({
+        roomId: selectedRoom.id,
+        roomNumber: selectedRoom.number,
+        fullName: bookingName.trim(),
+        nik: cleanNik,
+        phone: bookingPhone.trim(),
+        emergencyContactName: regEmergencyName.trim() || 'Orang Tua / Wali',
+        emergencyContactPhone: regEmergencyPhone.trim(),
+        occupation: regOccupation.trim(),
+        institution: 'Kost Putri Dewi',
+        startDate: bookingDate,
+        dueDay: 5,
+        monthlyRate: selectedRoom.priceMonthly,
+        depositAmount: 500000,
+        gender: 'female',
+        leaseDurationMonths: 6,
+      });
 
-    if (result.success && result.tenantId) {
-      setIsSelfRegModalOpen(false);
-      loginAsTenant(result.tenantId);
-      onBookingSuccess();
-    } else {
-      setFormError(result.message || 'Gagal menyimpan data.');
+      if (result.success && result.tenantId) {
+        setIsSelfRegModalOpen(false);
+        loginAsTenant(result.tenantId);
+        onBookingSuccess();
+      } else {
+        setFormError(result.message || 'Gagal menyimpan data.');
+      }
+    } finally {
+      setIsSubmittingBooking(false);
     }
   };
 
@@ -792,11 +802,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
                 <h3 className="text-sm font-bold text-slate-900">
                   Lengkapi Data Penghuni
                 </h3>
-                <p className="text-xs text-slate-500">{bookingName}</p>
+                <p className="text-xs text-slate-500">
+                  {bookingName} · Tersimpan otomatis ke sistem pengelola
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsSelfRegModalOpen(false)}
+                onClick={() => !isSubmittingBooking && setIsSelfRegModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
               >
                 <X className="w-4 h-4" />
@@ -869,16 +881,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onGoToLogin, onBooking
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isSubmittingBooking}
                   onClick={() => setIsSelfRegModalOpen(false)}
-                  className="py-2 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+                  className="py-2 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl disabled:opacity-50"
                 >
                   Nanti Saja
                 </button>
                 <button
                   type="submit"
-                  className="py-2 px-4 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl"
+                  disabled={isSubmittingBooking}
+                  className="py-2 px-4 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl disabled:opacity-60 cursor-pointer"
                 >
-                  Simpan &amp; Masuk Portal
+                  {isSubmittingBooking ? 'Menyimpan ke Server...' : 'Simpan & Masuk Portal'}
                 </button>
               </div>
             </form>

@@ -781,3 +781,92 @@ export function subscribeTenantScopedCollections(
 
   return unsubs;
 }
+
+export interface BookingRequestRecord {
+  id: string;
+  roomId: string;
+  roomNumber: string;
+  fullName: string;
+  nik: string;
+  encryptedNik: string;
+  phone: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  occupation: string;
+  institution: string;
+  startDate: string;
+  monthlyRate: number;
+  depositAmount: number;
+  leaseDurationMonths: number;
+  status: 'pending' | 'processed' | 'cancelled';
+  createdAt: string;
+}
+
+export function serializeBookingRequest(data: BookingRequestRecord): BookingRequestRecord {
+  const safeRoomId = String(data.roomId || 'room-101').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || 'room-101';
+  const safeId = String(data.id || `bk-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || `bk-${Date.now()}`;
+  const cleanNik = String(data.nik || '').replace(/[^0-9]/g, '').slice(0, 32);
+  const safeNik = cleanNik.length >= 6 ? cleanNik : String(data.nik || '000000').slice(0, 32).padEnd(6, '0');
+  const rawPhone = String(data.phone || '080000').trim();
+  const safePhone = rawPhone.length >= 6 ? rawPhone.slice(0, 30) : rawPhone.padEnd(6, '0');
+  const rawEmergPhone = String(data.emergencyContactPhone || safePhone).trim();
+  const safeEmergPhone = rawEmergPhone.length >= 4 ? rawEmergPhone.slice(0, 30) : rawEmergPhone.padEnd(4, '0');
+  const duration = Math.min(60, Math.max(1, Number(data.leaseDurationMonths || 6)));
+
+  return {
+    id: safeId,
+    roomId: safeRoomId,
+    roomNumber: clampString(data.roomNumber || '101', 20) || '101',
+    fullName: clampString(data.fullName || 'Calon Penghuni', 120) || 'Calon Penghuni',
+    nik: safeNik,
+    encryptedNik: clampString(data.encryptedNik || 'ENC', 256) || 'ENC',
+    phone: safePhone,
+    emergencyContactName: clampString(data.emergencyContactName || 'Orang Tua / Wali', 120) || 'Orang Tua / Wali',
+    emergencyContactPhone: safeEmergPhone,
+    occupation: clampString(data.occupation || 'Mahasiswi / Karyawati', 100) || 'Mahasiswi / Karyawati',
+    institution: clampString(data.institution || 'Kost Putri Dewi', 150) || 'Kost Putri Dewi',
+    startDate: clampString(data.startDate || new Date().toISOString().split('T')[0], 20) || new Date().toISOString().split('T')[0],
+    monthlyRate: Math.max(0, Number(data.monthlyRate || 0)),
+    depositAmount: Math.max(0, Number(data.depositAmount ?? 500000)),
+    leaseDurationMonths: duration,
+    status: data.status || 'pending',
+    createdAt: clampString(data.createdAt || new Date().toISOString(), 40) || new Date().toISOString(),
+  };
+}
+
+export async function submitBookingRequestToCloud(data: BookingRequestRecord): Promise<void> {
+  const payload = serializeBookingRequest({ ...data, status: 'pending' });
+  const path = `booking_requests/${payload.id}`;
+  try {
+    await setDoc(doc(db, 'booking_requests', payload.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function markBookingRequestStatus(
+  bookingId: string,
+  status: 'processed' | 'cancelled'
+): Promise<void> {
+  const path = `booking_requests/${bookingId}`;
+  try {
+    await updateDoc(doc(db, 'booking_requests', bookingId), { status });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeBookingRequests(
+  onPendingBookings: (items: BookingRequestRecord[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'booking_requests'), where('status', '==', 'pending')),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => d.data() as BookingRequestRecord)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      onPendingBookings(items);
+    },
+    (error) => handleFirestoreError(error, OperationType.LIST, 'booking_requests')
+  );
+}

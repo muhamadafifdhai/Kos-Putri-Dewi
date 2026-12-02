@@ -280,6 +280,38 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() <= 40;
     }
 
+    function isValidBookingRequest(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'roomNumber', 'fullName', 'nik', 'encryptedNik',
+          'phone', 'emergencyContactName', 'emergencyContactPhone',
+          'occupation', 'institution', 'startDate', 'monthlyRate',
+          'depositAmount', 'leaseDurationMonths', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'roomNumber', 'fullName', 'nik', 'encryptedNik',
+          'phone', 'emergencyContactName', 'emergencyContactPhone',
+          'occupation', 'institution', 'startDate', 'monthlyRate',
+          'depositAmount', 'leaseDurationMonths', 'status', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.roomId)
+        && data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 20
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.nik is string && data.nik.size() >= 6 && data.nik.size() <= 32
+        && data.encryptedNik is string && data.encryptedNik.size() >= 1 && data.encryptedNik.size() <= 256
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30
+        && data.emergencyContactName is string && data.emergencyContactName.size() >= 1 && data.emergencyContactName.size() <= 120
+        && data.emergencyContactPhone is string && data.emergencyContactPhone.size() >= 4 && data.emergencyContactPhone.size() <= 30
+        && data.occupation is string && data.occupation.size() >= 1 && data.occupation.size() <= 100
+        && data.institution is string && data.institution.size() >= 1 && data.institution.size() <= 150
+        && data.startDate is string && data.startDate.size() >= 4 && data.startDate.size() <= 20
+        && data.monthlyRate is number && data.monthlyRate >= 0
+        && data.depositAmount is number && data.depositAmount >= 0
+        && data.leaseDurationMonths is number && data.leaseDurationMonths >= 1 && data.leaseDurationMonths <= 60
+        && data.status in ['pending', 'processed', 'cancelled']
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40;
+    }
+
     // =====================================================================
     // Collection Rules
     // =====================================================================
@@ -444,6 +476,17 @@ service cloud.firestore {
       allow update: if isValidId(userId) && isAdmin() && isValidRoleAccess(incoming())
         && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /booking_requests/{bookingId} {
+      allow get: if isValidId(bookingId) && isStaffOrAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(bookingId) && isValidBookingRequest(incoming()) && incoming().status == 'pending';
+      allow update: if isValidId(bookingId) && isStaffOrAdmin() && isValidBookingRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(bookingId) && isAdmin();
     }
   }
 }

@@ -3,7 +3,9 @@ import { User, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/aut
 import { auth, googleProvider } from '../firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  BookingRequestRecord,
   deleteDocFromCloud,
+  markBookingRequestStatus,
   resolveCloudRole,
   saveAnnouncementToCloud,
   saveAuditLogToCloud,
@@ -18,8 +20,10 @@ import {
   saveTenantToCloud,
   seedInitialFirestoreIfEmpty,
   subscribeAdminCollections,
+  subscribeBookingRequests,
   subscribePublicCollections,
   subscribeTenantScopedCollections,
+  submitBookingRequestToCloud,
   tenantMarkPaymentPaidInCloud,
 } from '../services/firestoreSync';
 import {
@@ -83,6 +87,9 @@ interface KostContextType {
   logout: () => void;
   logoutTenant: () => void;
   addTenant: (data: Omit<Tenant, 'id' | 'encryptedNik' | 'isActive'>) => { success: boolean; message: string; tenantId?: string };
+  submitPublicBooking: (
+    data: Omit<Tenant, 'id' | 'encryptedNik' | 'isActive'>
+  ) => Promise<{ success: boolean; message: string; tenantId?: string; savedToCloud?: boolean }>;
   checkoutTenant: (tenantId: string) => { success: boolean; message: string };
   recordPayment: (paymentId: string, method: PaymentMethod, notes?: string, proofUrl?: string) => void;
   createManualPayment: (data: Omit<Payment, 'id' | 'invoiceNumber'>) => void;
@@ -282,6 +289,8 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
   const hasSeededRef = useRef<boolean>(false);
+  const processingBookingsRef = useRef<Set<string>>(new Set());
+  const roomsRef = useRef<Room[]>(rooms);
 
   // Clean up legacy localStorage auth keys to prevent accidental auto-login
   useEffect(() => {
@@ -350,8 +359,9 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addAuditLog('UPDATE_CONFIG', 'Memperbarui konfigurasi sistem & tampilan landing page kost', 'PARAMETERIZED_SQL');
   };
 
-  // Sync to local storage
+  // Sync to local storage & keep latest rooms ref
   useEffect(() => {
+    roomsRef.current = rooms;
     localStorage.setItem(`${STORAGE_PREFIX}rooms`, JSON.stringify(rooms));
   }, [rooms]);
 
@@ -912,9 +922,13 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPayments((prev) => [newPayment, ...prev]);
 
     if (auth.currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
-      void saveRoomToCloud(updatedRoom);
-      void saveTenantToCloud(newTenant);
-      void savePaymentToCloud(newPayment, newTenant.email);
+      void (async () => {
+        await saveRoomToCloud(updatedRoom);
+        await Promise.all([
+          saveTenantToCloud(newTenant),
+          savePaymentToCloud(newPayment, newTenant.email),
+        ]);
+      })();
     }
 
     addAuditLog(
@@ -927,6 +941,59 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
       success: true,
       message: `Penghuni ${data.fullName} berhasil didaftarkan di Kamar ${targetRoom.number}!`,
       tenantId: newId,
+    };
+  };
+
+  const submitPublicBooking = async (
+    data: Omit<Tenant, 'id' | 'encryptedNik' | 'isActive'>
+  ): Promise<{ success: boolean; message: string; tenantId?: string; savedToCloud?: boolean }> => {
+    const targetRoom = rooms.find((r) => r.id === data.roomId);
+    if (!targetRoom || (targetRoom.status !== 'available' && targetRoom.status !== 'reserved')) {
+      return { success: false, message: 'Kamar yang dipilih sedang tidak tersedia.' };
+    }
+
+    if (auth.currentUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
+      const adminRes = addTenant(data);
+      return { ...adminRes, savedToCloud: true };
+    }
+
+    const encryptedNik = encryptSensitiveData(data.nik);
+    const bookingId = `bk-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+
+    try {
+      await submitBookingRequestToCloud({
+        id: bookingId,
+        roomId: targetRoom.id,
+        roomNumber: targetRoom.number,
+        fullName: data.fullName,
+        nik: data.nik,
+        encryptedNik,
+        phone: data.phone,
+        emergencyContactName: data.emergencyContactName || 'Orang Tua / Wali',
+        emergencyContactPhone: data.emergencyContactPhone,
+        occupation: data.occupation,
+        institution: data.institution || 'Kost Putri Dewi',
+        startDate: data.startDate,
+        monthlyRate: data.monthlyRate ?? targetRoom.priceMonthly,
+        depositAmount: data.depositAmount ?? 500000,
+        leaseDurationMonths: data.leaseDurationMonths || 6,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Gagal mengirim data booking ke Firestore:', error);
+      return {
+        success: false,
+        message: 'Gagal menyimpan booking ke database cloud. Pastikan koneksi internet aktif lalu coba lagi.',
+      };
+    }
+
+    const localResult = addTenant(data);
+    return {
+      success: localResult.success,
+      message: localResult.message,
+      tenantId: localResult.tenantId,
+      savedToCloud: true,
     };
   };
 
@@ -1412,6 +1479,104 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Firebase Auth state & private role-scoped Firestore subscriptions
   useEffect(() => {
     let privateUnsubs: (() => void)[] = [];
+    let isDisposed = false;
+
+    const promotePendingBooking = async (bk: BookingRequestRecord) => {
+      if (processingBookingsRef.current.has(bk.id)) return;
+      processingBookingsRef.current.add(bk.id);
+
+      try {
+        const baseRoom =
+          roomsRef.current.find((r) => r.id === bk.roomId) ||
+          INITIAL_ROOMS.find((r) => r.id === bk.roomId) || {
+            id: bk.roomId,
+            number: bk.roomNumber,
+            floor: Number(bk.roomNumber.startsWith('2') ? 2 : 1) as 1 | 2,
+            type: (bk.roomNumber.startsWith('2') ? 'VIP' : 'Standard') as Room['type'],
+            priceMonthly: bk.monthlyRate,
+            size: '3x4 m',
+            facilities: ['Kasur', 'Lemari', 'WiFi'],
+            status: 'available' as const,
+          };
+
+        const tenantId = `tenant-${bk.id}`;
+        const duration = bk.leaseDurationMonths || 6;
+        const start = new Date(bk.startDate || new Date().toISOString().split('T')[0]);
+        start.setMonth(start.getMonth() + duration);
+        const leaseEndDate = start.toISOString().split('T')[0];
+
+        const newTenant: Tenant = {
+          id: tenantId,
+          roomId: bk.roomId,
+          roomNumber: bk.roomNumber,
+          fullName: bk.fullName,
+          nik: bk.nik,
+          encryptedNik: bk.encryptedNik,
+          phone: bk.phone,
+          emergencyContactName: bk.emergencyContactName,
+          emergencyContactPhone: bk.emergencyContactPhone,
+          occupation: bk.occupation,
+          institution: bk.institution || 'Kost Putri Dewi',
+          startDate: bk.startDate,
+          dueDay: 5,
+          monthlyRate: bk.monthlyRate,
+          depositAmount: bk.depositAmount ?? 500000,
+          isActive: true,
+          gender: 'female',
+          leaseDurationMonths: duration,
+          leaseEndDate,
+        };
+
+        const updatedRoom: Room = {
+          ...baseRoom,
+          status: 'occupied',
+          currentTenantId: tenantId,
+          currentTenantName: bk.fullName,
+        };
+
+        const now = new Date();
+        const currentMonth = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(now);
+        const invoiceNum = `INV/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${bk.roomNumber}`;
+        const newPayment: Payment = {
+          id: `pay-${bk.id}`,
+          invoiceNumber: invoiceNum,
+          tenantId,
+          tenantName: bk.fullName,
+          roomId: bk.roomId,
+          roomNumber: bk.roomNumber,
+          monthPeriod: currentMonth,
+          dueDate: bk.startDate,
+          amount: bk.monthlyRate,
+          penalty: 0,
+          discount: 0,
+          totalAmount: bk.monthlyRate,
+          status: 'pending',
+          notes: `Tagihan bulan pertama booking online - Kamar ${bk.roomNumber}`,
+        };
+
+        // Ensure room exists in Firestore first (required by firestore.rules exists() check on tenants/payments)
+        await saveRoomToCloud(updatedRoom);
+        await Promise.all([
+          saveTenantToCloud(newTenant),
+          savePaymentToCloud(newPayment),
+          saveAuditLogToCloud({
+            id: `log-${bk.id}`,
+            timestamp: now.toISOString().replace('T', ' ').substring(0, 19),
+            actor: 'Booking Online (Landing Page)',
+            role: 'PUBLIC',
+            action: 'PUBLIC_BOOKING_APPROVED',
+            details: `Booking online penghuni [${bk.fullName}] untuk Kamar ${bk.roomNumber} otomatis masuk ke data penghuni & tagihan.`,
+            ipAddress: 'Cloud Sync',
+            status: 'SUCCESS',
+            queryType: 'PARAMETERIZED_SQL',
+          }),
+        ]);
+        await markBookingRequestStatus(bk.id, 'processed');
+      } catch (error) {
+        processingBookingsRef.current.delete(bk.id);
+        console.error('Gagal memproses booking masuk:', error);
+      }
+    };
 
     const authUnsub = onAuthStateChanged(auth, async (user) => {
       privateUnsubs.forEach((u) => u());
@@ -1428,30 +1593,43 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsCloudConnected(true);
         if (!hasSeededRef.current) {
           hasSeededRef.current = true;
-          void seedInitialFirestoreIfEmpty({
-            config,
-            rooms,
-            tenants,
-            payments,
-            inventory,
-            announcements,
-            proofPhotos,
-            technicians,
-            guests,
-            nightChecks,
-            auditLogs,
-          });
+          try {
+            await seedInitialFirestoreIfEmpty({
+              config,
+              rooms,
+              tenants,
+              payments,
+              inventory,
+              announcements,
+              proofPhotos,
+              technicians,
+              guests,
+              nightChecks,
+              auditLogs,
+            });
+          } catch (err) {
+            console.error('Initial seed warning:', err);
+          }
         }
-        privateUnsubs = subscribeAdminCollections({
-          onRooms: (list) => setRooms(list),
-          onTenants: (list) => setTenants(list),
-          onPayments: (list) => setPayments(list),
-          onInventory: (list) => setInventory(list),
-          onTechnicians: (list) => setTechnicians(list),
-          onGuests: (list) => setGuests(list),
-          onNightChecks: (list) => setNightChecks(list),
-          onAuditLogs: (list) => setAuditLogs(list),
-        });
+        if (isDisposed || auth.currentUser?.uid !== user.uid) return;
+
+        privateUnsubs = [
+          ...subscribeAdminCollections({
+            onRooms: (list) => setRooms(list),
+            onTenants: (list) => setTenants(list),
+            onPayments: (list) => setPayments(list),
+            onInventory: (list) => setInventory(list),
+            onTechnicians: (list) => setTechnicians(list),
+            onGuests: (list) => setGuests(list),
+            onNightChecks: (list) => setNightChecks(list),
+            onAuditLogs: (list) => setAuditLogs(list),
+          }),
+          subscribeBookingRequests((pendingBookings) => {
+            pendingBookings.forEach((bk) => {
+              void promotePendingBooking(bk);
+            });
+          }),
+        ];
       } else if (email) {
         privateUnsubs = subscribeTenantScopedCollections(email, {
           onTenants: (scopedTenants) => {
@@ -1477,6 +1655,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      isDisposed = true;
       authUnsub();
       privateUnsubs.forEach((u) => u());
     };
@@ -1524,6 +1703,7 @@ export const KostProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         logoutTenant,
         addTenant,
+        submitPublicBooking,
         checkoutTenant,
         recordPayment,
         createManualPayment,

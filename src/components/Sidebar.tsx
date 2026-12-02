@@ -98,7 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Differentiated Navigation Items: Pemilik vs Staff
   const navItems: NavItem[] = useMemo(() => {
     if (currentUser.role === 'admin') {
-      // Halaman Pemilik (Pak Memed - Admin): Khusus Laporan & Grafik, Tata Tertib, Foto Fasilitas, Pengumuman, & Edit Tampilan
+      // Halaman Pemilik (Pak Memed - Admin): Laporan & Grafik, Kamar, Penghuni, Tagihan, Tata Tertib, Foto Fasilitas, Pengumuman, & Edit Tampilan
       return [
         {
           id: 'executive',
@@ -106,6 +106,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: BarChart3,
           badge: 'Real-Time',
           badgeColor: 'bg-emerald-100 text-emerald-800',
+        },
+        {
+          id: 'dashboard',
+          label: 'Kamar Kost',
+          icon: LayoutDashboard,
+          badge: `${rooms.filter((r) => r.status === 'occupied').length}/${rooms.length}`,
+          badgeColor: 'bg-emerald-100 text-emerald-800',
+        },
+        {
+          id: 'tenants',
+          label: 'Data Penghuni',
+          icon: Users,
+          badge: `${activeTenantsCount} Putri`,
+          badgeColor: 'bg-slate-100 text-slate-700',
+        },
+        {
+          id: 'payments',
+          label: 'Tagihan & Bayar',
+          icon: CreditCard,
+          badge: unpaidCount > 0 ? `${unpaidCount} Tagihan` : undefined,
+          badgeColor: 'bg-amber-100 text-amber-800',
         },
         {
           id: 'announcements',
